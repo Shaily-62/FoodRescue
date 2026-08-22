@@ -893,12 +893,101 @@ function NgoView({ donations, onClaim, onUpdateProof, onCompleteDonation }) {
 }
 
 /* ============================================================
+   LOGIN — mock for now. Replace handleContinue's body with a
+   real Supabase auth call later; the role returned from your
+   users table can plug straight into onLogin(role, name).
+   ============================================================ */
+function LoginPage({ onLogin }) {
+  const [role, setRole] = useState(null); // "donor" | "ngo"
+  const [name, setName] = useState("");
+
+  const canContinue = role && name.trim().length > 0;
+
+  return (
+    <div className="min-h-screen crate-texture flex items-center justify-center px-4" style={{ background: C.paper }}>
+      <FontLoad />
+      <div className="w-full max-w-sm">
+        <div className="text-center mb-6">
+          <div className="f-mono text-[10px] font-semibold tracking-widest uppercase" style={{ color: C.marigold }}>
+            Surplus → Saved
+          </div>
+          <h1 className="f-display text-3xl font-bold" style={{ color: C.ink }}>
+            FOOD RESCUE <span style={{ color: C.crate }}>NETWORK</span>
+          </h1>
+        </div>
+
+        <div className="rounded-2xl p-5" style={{ background: C.card, border: `1px solid ${C.line}` }}>
+          <div className="f-mono text-[10px] uppercase font-semibold mb-2" style={{ color: C.ink }}>
+            I am a
+          </div>
+          <div className="flex gap-2 mb-4">
+            <button
+              onClick={() => setRole("donor")}
+              className="flex-1 rounded-xl px-3 py-3 flex flex-col items-center gap-1 border"
+              style={{
+                borderColor: role === "donor" ? C.crate : C.line,
+                background: role === "donor" ? C.crate : "transparent",
+                color: role === "donor" ? "white" : C.ink,
+              }}
+            >
+              <Package size={18} />
+              <span className="f-body text-xs font-semibold">Donor / Provider</span>
+            </button>
+            <button
+              onClick={() => setRole("ngo")}
+              className="flex-1 rounded-xl px-3 py-3 flex flex-col items-center gap-1 border"
+              style={{
+                borderColor: role === "ngo" ? C.crate : C.line,
+                background: role === "ngo" ? C.crate : "transparent",
+                color: role === "ngo" ? "white" : C.ink,
+              }}
+            >
+              <Building2 size={18} />
+              <span className="f-body text-xs font-semibold">NGO / Volunteer</span>
+            </button>
+          </div>
+
+          <div className="f-mono text-[10px] uppercase font-semibold mb-2" style={{ color: C.ink }}>
+            Name
+          </div>
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={role === "ngo" ? "e.g. Seva Foundation" : "e.g. Green Table Bistro"}
+            className="w-full rounded-lg px-3 py-2 border f-body text-sm mb-4"
+            style={{ borderColor: C.line }}
+          />
+
+          <button
+            disabled={!canContinue}
+            onClick={() => onLogin(role, name.trim())}
+            className="w-full rounded-lg py-2.5 f-body font-semibold text-white disabled:opacity-30"
+            style={{ background: C.crate }}
+          >
+            Continue
+          </button>
+        </div>
+
+        <div className="f-body text-[11px] text-center mt-4" style={{ color: C.ink, opacity: 0.5 }}>
+          Mock login for now — swap for Supabase auth when ready.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================
    ROOT APP
    ============================================================ */
 export default function FoodRescueApp() {
-  const [role, setRole] = useState("donor"); // donor | ngo
+  const [user, setUser] = useState(null); // { role: "donor"|"ngo", name }
   const [donations, setDonations] = useState([]);
   const [loading, setLoading] = useState(true);
+
+  if (!user) {
+    return <LoginPage onLogin={(role, name) => setUser({ role, name })} />;
+  }
+  const role = user.role;
 
   useEffect(() => {
     apiListDonations().then((d) => {
@@ -940,23 +1029,22 @@ export default function FoodRescueApp() {
               FOOD RESCUE <span style={{ color: C.crate }}>NETWORK</span>
             </h1>
           </div>
-          <div className="rounded-full p-1 flex" style={{ background: C.paperDark }}>
-            {[
-              { k: "donor", label: "Donor" },
-              { k: "ngo", label: "NGO / Volunteer" },
-            ].map((r) => (
-              <button
-                key={r.k}
-                onClick={() => setRole(r.k)}
-                className="px-4 py-1.5 rounded-full text-xs font-semibold f-body transition"
-                style={{
-                  background: role === r.k ? C.crate : "transparent",
-                  color: role === r.k ? "white" : C.ink,
-                }}
-              >
-                {r.label}
-              </button>
-            ))}
+          <div className="flex items-center gap-3">
+            <div className="text-right">
+              <div className="f-body text-sm font-semibold" style={{ color: C.ink }}>
+                {user.name}
+              </div>
+              <div className="f-mono text-[10px] uppercase" style={{ color: C.crate }}>
+                {role === "donor" ? "Donor / Provider" : "NGO / Volunteer"}
+              </div>
+            </div>
+            <button
+              onClick={() => setUser(null)}
+              className="px-3 py-1.5 rounded-full text-xs font-semibold f-body border"
+              style={{ borderColor: C.line, color: C.ink }}
+            >
+              Log out
+            </button>
           </div>
         </div>
 
