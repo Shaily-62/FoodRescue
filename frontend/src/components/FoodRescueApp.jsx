@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, use } from "react";
 import {
   Package, MapPin, Clock, Search, Hand, Truck, ShieldCheck, Award,
   Flame, Users, Building2, Coins, Camera, CheckCircle2, Leaf, Apple,
@@ -984,17 +984,18 @@ export default function FoodRescueApp() {
   const [donations, setDonations] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  if (!user) {
-    return <LoginPage onLogin={(role, name) => setUser({ role, name })} />;
-  }
-  const role = user.role;
-
   useEffect(() => {
+    if (!user) return;
     apiListDonations().then((d) => {
       setDonations(d);
       setLoading(false);
     });
-  }, []);
+  }, [user]);
+
+  if (!user) {
+    return <LoginPage onLogin={(role, name) => setUser({ role, name })} />;
+  }
+  const role = user.role;
 
   const refresh = async () => setDonations(await apiListDonations());
 
@@ -1074,3 +1075,4 @@ export default function FoodRescueApp() {
       </div>
     </div>
   );
+}
