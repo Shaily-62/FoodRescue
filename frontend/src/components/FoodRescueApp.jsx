@@ -2,17 +2,14 @@ import React, { useState, useEffect, useMemo } from "react";
 import {
   Package, MapPin, Clock, Search, Hand, Truck, ShieldCheck, Award,
   Flame, Users, Building2, Coins, Camera, CheckCircle2, Leaf, Apple,
-  Wheat, Carrot, BarChart3, Recycle, Plus, X, ChevronRight, KeyRound,
+  Wheat, Carrot, Recycle, Plus, X, ChevronRight, KeyRound, LogOut,
+  User, Lock, Mail, Store, Sparkles
 } from "lucide-react";
 import { BarChart, Bar, XAxis, ResponsiveContainer, Tooltip } from "recharts";
 
 /* ============================================================
    DESIGN TOKENS — "Produce Crate Ledger"
    Paper + deep crate-green + marigold urgency + tomato alert.
-   Display type: Oswald (stencil/stamped feel), Body: Inter,
-   Data/codes: IBM Plex Mono.
-   Signature element: the Ripeness Gauge — a segmented freshness
-   bar on every listing, and rubber-stamp Donor Badges.
    ============================================================ */
 const C = {
   paper: "#F5F1E4",
@@ -44,10 +41,7 @@ const FontLoad = () => (
 );
 
 /* ============================================================
-   MOCK "API" LAYER — swap these for real fetch() calls later.
-   Signatures are written the way a REST backend would return
-   them, so wiring a real API means replacing the function
-   bodies, not the calling code.
+   MOCK "API" & AUTH STORAGE LAYER
    ============================================================ */
 const HR = 60 * 60 * 1000;
 const now = () => Date.now();
@@ -66,9 +60,30 @@ const RECIPIENT_META = {
   discount: { label: "Discount to Public", icon: Coins },
 };
 
+// Default Mock Users
+const INITIAL_USERS = [
+  {
+    id: "usr_1",
+    name: "Green Table Bistro",
+    email: "bistro@greentable.com",
+    password: "password123",
+    role: "donor", // 'donor' | 'ngo'
+    location: "Sector 17, Chandigarh",
+  },
+  {
+    id: "usr_2",
+    name: "Seva Foundation NGO",
+    email: "contact@seva.org",
+    password: "password123",
+    role: "ngo",
+    location: "Sector 22, Chandigarh",
+  },
+];
+
 let _id = 100;
 const seedDonation = (overrides) => ({
   id: "don_" + _id++,
+  donorId: "usr_1",
   donorName: "Green Table Bistro",
   category: "prepared",
   foodName: "Vegetable Biryani trays",
@@ -89,6 +104,7 @@ const seedDonation = (overrides) => ({
 
 let DONATIONS = [
   seedDonation({
+    donorId: "usr_1",
     donorName: "Green Table Bistro",
     foodName: "Vegetable Biryani trays",
     category: "prepared",
@@ -99,6 +115,7 @@ let DONATIONS = [
     recipientType: "ngo",
   }),
   seedDonation({
+    donorId: "usr_3",
     donorName: "Sunrise Bakery",
     foodName: "Assorted breads & buns",
     category: "bread",
@@ -111,6 +128,7 @@ let DONATIONS = [
     status: "available",
   }),
   seedDonation({
+    donorId: "usr_4",
     donorName: "Harvest Mart",
     foodName: "Mixed vegetables (slightly bruised)",
     category: "vegetables",
@@ -121,19 +139,7 @@ let DONATIONS = [
     recipientType: "direct",
   }),
   seedDonation({
-    donorName: "Fresh Fruit Co.",
-    foodName: "Overripe bananas & papayas",
-    category: "fruits",
-    quantity: 25,
-    unit: "kg",
-    windowHrs: 8,
-    expiryAt: now() - HR * 0.2,
-    recipientType: "ngo",
-    status: "claimed",
-    claimedBy: "Seva Foundation",
-    proof: { pickup: true, photo: true, otp: "", receiver: false },
-  }),
-  seedDonation({
+    donorId: "usr_1",
     donorName: "Green Table Bistro",
     foodName: "Paneer curry, packed",
     category: "prepared",
@@ -143,28 +149,32 @@ let DONATIONS = [
     expiryAt: now() - HR * 5,
     recipientType: "ngo",
     status: "completed",
-    claimedBy: "Seva Foundation",
+    claimedBy: "Seva Foundation NGO",
     proof: { pickup: true, photo: true, otp: "4821", receiver: true },
   }),
 ];
 
-const wait = (ms = 300) => new Promise((r) => setTimeout(r, ms));
+const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 
 async function apiListDonations() {
   await wait();
   return [...DONATIONS];
 }
-async function apiCreateDonation(payload) {
+async function apiCreateDonation(payload, currentUser) {
   await wait();
-  const d = seedDonation(payload);
+  const d = seedDonation({
+    ...payload,
+    donorId: currentUser.id,
+    donorName: currentUser.name,
+  });
   DONATIONS = [d, ...DONATIONS];
   return d;
 }
-async function apiClaimDonation(id, claimedBy) {
+async function apiClaimDonation(id, ngoName) {
   await wait(200);
   DONATIONS = DONATIONS.map((d) =>
     d.id === id
-      ? { ...d, status: "claimed", claimedBy, proof: { pickup: false, photo: false, otp: "", receiver: false } }
+      ? { ...d, status: "claimed", claimedBy: ngoName, proof: { pickup: false, photo: false, otp: "", receiver: false } }
       : d
   );
   return DONATIONS.find((d) => d.id === id);
@@ -204,7 +214,7 @@ function timeLeftLabel(d) {
 function estimateImpact(d) {
   const meals = (CATEGORY_META[d.category]?.meals || 0.5) * d.quantity;
   const kg = d.unit === "kg" ? d.quantity : d.quantity * 0.35;
-  const co2 = kg * 2.5; // kg CO2e per kg food diverted, rough factor
+  const co2 = kg * 2.5;
   return { meals: Math.round(meals), kg: Math.round(kg), co2: Math.round(co2) };
 }
 function badgeForCount(n) {
@@ -233,10 +243,7 @@ function RipenessGauge({ donation }) {
           />
         ))}
       </div>
-      <div
-        className="f-mono text-[11px] mt-1 font-semibold"
-        style={{ color }}
-      >
+      <div className="f-mono text-[11px] mt-1 font-semibold" style={{ color }}>
         {expired ? "EXPIRED — remove listing" : timeLeftLabel(donation).toUpperCase()}
       </div>
     </div>
@@ -246,10 +253,7 @@ function RipenessGauge({ donation }) {
 function Pill({ children, tone = "crate" }) {
   const bg = { crate: C.crate, marigold: C.marigold, tomato: C.tomato, ink: C.ink }[tone];
   return (
-    <span
-      className="f-mono text-[10px] font-semibold uppercase px-2 py-1 rounded-full text-white"
-      style={{ background: bg }}
-    >
+    <span className="f-mono text-[10px] font-semibold uppercase px-2 py-1 rounded-full text-white" style={{ background: bg }}>
       {children}
     </span>
   );
@@ -269,7 +273,242 @@ function SectionLabel({ eyebrow, title }) {
 }
 
 /* ============================================================
-   IMPACT DASHBOARD (shared strip)
+   AUTH MODAL / LOGIN & SIGNUP
+   ============================================================ */
+function AuthModal({ onLoginSuccess }) {
+  const [isSignup, setIsSignup] = useState(false);
+  const [users, setUsers] = useState(INITIAL_USERS);
+  const [role, setRole] = useState("donor"); // 'donor' | 'ngo'
+  const [form, setForm] = useState({ name: "", email: "", password: "", location: "" });
+  const [error, setError] = useState("");
+
+  const setField = (k) => (e) => {
+    setError("");
+    setForm({ ...form, [k]: e.target.value });
+  };
+
+  const handleAuth = (e) => {
+    e.preventDefault();
+    if (isSignup) {
+      if (!form.name || !form.email || !form.password || !form.location) {
+        setError("Please fill out all fields.");
+        return;
+      }
+      if (users.find((u) => u.email.toLowerCase() === form.email.toLowerCase())) {
+        setError("An account with this email already exists.");
+        return;
+      }
+      const newUser = {
+        id: "usr_" + Date.now(),
+        name: form.name,
+        email: form.email,
+        password: form.password,
+        role: role,
+        location: form.location,
+      };
+      setUsers([...users, newUser]);
+      onLoginSuccess(newUser);
+    } else {
+      const found = users.find(
+        (u) => u.email.toLowerCase() === form.email.toLowerCase() && u.password === form.password
+      );
+      if (!found) {
+        setError("Invalid email or password.");
+        return;
+      }
+      onLoginSuccess(found);
+    }
+  };
+
+  const fillQuickDemo = (demoRole) => {
+    const demo = users.find((u) => u.role === demoRole);
+    if (demo) {
+      setForm({ name: demo.name, email: demo.email, password: demo.password, location: demo.location });
+      setIsSignup(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex items-center justify-center p-4 crate-texture" style={{ background: C.paper }}>
+      <div className="w-full max-w-md rounded-2xl p-6 sm:p-8 shadow-xl" style={{ background: C.card, border: `2px solid ${C.line}` }}>
+        <div className="text-center mb-6">
+          <div className="f-mono text-xs font-bold tracking-widest uppercase flex items-center justify-center gap-1.5 mb-1" style={{ color: C.crate }}>
+            <Package size={16} color={C.marigold} /> Food Rescue Network
+          </div>
+          <h1 className="f-display text-3xl font-bold" style={{ color: C.ink }}>
+            {isSignup ? "Create Account" : "Welcome Back"}
+          </h1>
+          <p className="f-body text-xs mt-1" style={{ color: C.ink, opacity: 0.7 }}>
+            {isSignup ? "Join as a food provider or rescue organization" : "Sign in to access your rescue ledger"}
+          </p>
+        </div>
+
+        {/* Quick Demo Pre-fills */}
+        <div className="rounded-xl p-3 mb-5 border text-center" style={{ background: C.paperDark, borderColor: C.line }}>
+          <div className="f-mono text-[10px] font-semibold uppercase mb-2 flex items-center justify-center gap-1" style={{ color: C.ink }}>
+            <Sparkles size={12} color={C.marigold} /> Quick Test Credentials
+          </div>
+          <div className="flex gap-2 justify-center">
+            <button
+              type="button"
+              onClick={() => fillQuickDemo("donor")}
+              className="text-xs px-2.5 py-1 rounded bg-white border font-medium text-slate-700 hover:border-slate-400"
+              style={{ borderColor: C.line }}
+            >
+              Demo Restaurant
+            </button>
+            <button
+              type="button"
+              onClick={() => fillQuickDemo("ngo")}
+              className="text-xs px-2.5 py-1 rounded bg-white border font-medium text-slate-700 hover:border-slate-400"
+              style={{ borderColor: C.line }}
+            >
+              Demo NGO
+            </button>
+          </div>
+        </div>
+
+        <form onSubmit={handleAuth} className="space-y-4">
+          {/* Role selector for Signup */}
+          {isSignup && (
+            <div>
+              <label className="f-mono text-[11px] uppercase font-semibold block mb-1.5" style={{ color: C.ink }}>
+                I am signing up as:
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRole("donor")}
+                  className="rounded-lg p-2.5 flex items-center justify-center gap-2 border text-xs font-semibold"
+                  style={{
+                    borderColor: role === "donor" ? C.crate : C.line,
+                    background: role === "donor" ? C.crate : "transparent",
+                    color: role === "donor" ? "white" : C.ink,
+                  }}
+                >
+                  <Store size={14} /> Restaurant / Donor
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRole("ngo")}
+                  className="rounded-lg p-2.5 flex items-center justify-center gap-2 border text-xs font-semibold"
+                  style={{
+                    borderColor: role === "ngo" ? C.crate : C.line,
+                    background: role === "ngo" ? C.crate : "transparent",
+                    color: role === "ngo" ? "white" : C.ink,
+                  }}
+                >
+                  <Building2 size={14} /> NGO / Rescue
+                </button>
+              </div>
+            </div>
+          )}
+
+          {isSignup && (
+            <div>
+              <label className="f-mono text-[11px] uppercase font-semibold block mb-1" style={{ color: C.ink }}>
+                {role === "donor" ? "Restaurant / Business Name" : "NGO / Charity Name"}
+              </label>
+              <div className="flex items-center gap-2 rounded-lg px-3 py-2 border bg-white" style={{ borderColor: C.line }}>
+                <User size={15} color={C.ink} />
+                <input
+                  type="text"
+                  placeholder={role === "donor" ? "e.g. Green Table Bistro" : "e.g. Seva Foundation"}
+                  value={form.name}
+                  onChange={setField("name")}
+                  className="w-full bg-transparent text-sm outline-none f-body"
+                />
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label className="f-mono text-[11px] uppercase font-semibold block mb-1" style={{ color: C.ink }}>
+              Email Address
+            </label>
+            <div className="flex items-center gap-2 rounded-lg px-3 py-2 border bg-white" style={{ borderColor: C.line }}>
+              <Mail size={15} color={C.ink} />
+              <input
+                type="email"
+                placeholder="name@organization.com"
+                value={form.email}
+                onChange={setField("email")}
+                className="w-full bg-transparent text-sm outline-none f-body"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="f-mono text-[11px] uppercase font-semibold block mb-1" style={{ color: C.ink }}>
+              Password
+            </label>
+            <div className="flex items-center gap-2 rounded-lg px-3 py-2 border bg-white" style={{ borderColor: C.line }}>
+              <Lock size={15} color={C.ink} />
+              <input
+                type="password"
+                placeholder="••••••••"
+                value={form.password}
+                onChange={setField("password")}
+                className="w-full bg-transparent text-sm outline-none f-body"
+              />
+            </div>
+          </div>
+
+          {isSignup && (
+            <div>
+              <label className="f-mono text-[11px] uppercase font-semibold block mb-1" style={{ color: C.ink }}>
+                Primary Location
+              </label>
+              <div className="flex items-center gap-2 rounded-lg px-3 py-2 border bg-white" style={{ borderColor: C.line }}>
+                <MapPin size={15} color={C.ink} />
+                <input
+                  type="text"
+                  placeholder="e.g. Sector 17, Chandigarh"
+                  value={form.location}
+                  onChange={setField("location")}
+                  className="w-full bg-transparent text-sm outline-none f-body"
+                />
+              </div>
+            </div>
+          )}
+
+          {error && (
+            <div className="text-xs f-body font-semibold px-3 py-2 rounded-lg" style={{ background: "rgba(193,68,46,0.1)", color: C.tomato }}>
+              {error}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            className="w-full rounded-lg py-2.5 f-body font-semibold text-white transition mt-2"
+            style={{ background: C.crate }}
+          >
+            {isSignup ? "Complete Registration" : "Sign In"}
+          </button>
+        </form>
+
+        <div className="mt-5 text-center pt-4 border-t" style={{ borderColor: C.line }}>
+          <p className="f-body text-xs" style={{ color: C.ink }}>
+            {isSignup ? "Already registered?" : "Don't have an account?"}{" "}
+            <button
+              onClick={() => {
+                setIsSignup(!isSignup);
+                setError("");
+              }}
+              className="font-bold underline ml-1"
+              style={{ color: C.crate }}
+            >
+              {isSignup ? "Sign In" : "Register Now"}
+            </button>
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================
+   IMPACT DASHBOARD
    ============================================================ */
 function ImpactDashboard({ donations }) {
   const totals = useMemo(() => {
@@ -339,7 +578,7 @@ function ImpactDashboard({ donations }) {
 }
 
 /* ============================================================
-   DONOR / PROVIDER VIEW
+   DONOR / RESTAURANT VIEW
    ============================================================ */
 function BadgeStamps({ count }) {
   const tiers = [
@@ -373,14 +612,14 @@ function BadgeStamps({ count }) {
   );
 }
 
-function NewListingForm({ onCreate }) {
+function NewListingForm({ onCreate, userLocation }) {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({
     foodName: "",
     category: "prepared",
     quantity: "",
     unit: "servings",
-    location: "",
+    location: userLocation || "",
     windowHrs: 6,
     pickupWindow: "",
     recipientType: "ngo",
@@ -394,7 +633,6 @@ function NewListingForm({ onCreate }) {
   const submit = async () => {
     if (!form.foodName || !form.quantity || !form.location) return;
     await onCreate({
-      donorName: "You",
       foodName: form.foodName,
       category: form.category,
       quantity: Number(form.quantity),
@@ -409,7 +647,7 @@ function NewListingForm({ onCreate }) {
           ? { audience: form.discountAudience, percent: Number(form.discountPercent), limitPerPerson: Number(form.discountLimit) }
           : null,
     });
-    setForm((f) => ({ ...f, foodName: "", quantity: "", location: "", pickupWindow: "" }));
+    setForm((f) => ({ ...f, foodName: "", quantity: "", pickupWindow: "" }));
     setOpen(false);
   };
 
@@ -554,11 +792,7 @@ function NewListingForm({ onCreate }) {
         )}
       </div>
 
-      <button
-        onClick={submit}
-        className="mt-4 w-full rounded-lg py-2.5 f-body font-semibold text-white"
-        style={{ background: C.crate }}
-      >
+      <button onClick={submit} className="mt-4 w-full rounded-lg py-2.5 f-body font-semibold text-white" style={{ background: C.crate }}>
         Publish listing
       </button>
     </div>
@@ -594,7 +828,7 @@ function DonorListingCard({ d }) {
         </div>
         <div className="flex items-center gap-1">
           <RMeta.icon size={12} /> {RMeta.label}
-          {d.discount && ` · ${d.discount.percent}% off · ${d.discount.audience.replace("_", " ")} · 1/${d.discount.limitPerPerson} per person`}
+          {d.discount && ` · ${d.discount.percent}% off · ${d.discount.audience.replace("_", " ")}`}
         </div>
       </div>
 
@@ -605,28 +839,27 @@ function DonorListingCard({ d }) {
   );
 }
 
-function DonorView({ donations, onCreate }) {
-  const myDonations = donations.filter((d) => d.donorName === "You" || d.donorName === "Green Table Bistro");
-  const completedCount = myDonations.filter((d) => d.status === "completed").length + 6; // seed history
+function DonorDashboard({ currentUser, donations, onCreate }) {
+  const myDonations = donations.filter((d) => d.donorId === currentUser.id || d.donorName === currentUser.name);
+  const completedCount = myDonations.filter((d) => d.status === "completed").length + 2;
   const badge = badgeForCount(completedCount);
 
   return (
     <div className="space-y-6">
       <div className="rounded-2xl p-5" style={{ background: C.card, border: `1px solid ${C.line}` }}>
-        <SectionLabel eyebrow="Donor status" title="Your badge" />
+        <SectionLabel eyebrow="Donor status" title="Your Provider Badge" />
         <BadgeStamps count={completedCount} />
         <div className="f-body text-xs mt-3" style={{ color: C.ink, opacity: 0.7 }}>
-          {completedCount} verified donations · Currently <b>{badge.name}</b>
-          {badge.name !== "Champion" && ` · ${(badge.name === "Food Saver" ? 10 : 30) - completedCount} more to next tier`}
+          {completedCount} verified donations · Level: <b>{badge.name}</b>
         </div>
       </div>
 
-      <NewListingForm onCreate={onCreate} />
+      <NewListingForm onCreate={onCreate} userLocation={currentUser.location} />
 
       <div>
-        <SectionLabel eyebrow="Active tickets" title="Your listings" />
+        <SectionLabel eyebrow="Active tickets" title="Your published listings" />
         {myDonations.length === 0 ? (
-          <EmptyState text="No listings yet — every crate starts with one." />
+          <EmptyState text="You have no active food listings. Click above to list surplus food." />
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {myDonations.map((d) => (
@@ -640,14 +873,11 @@ function DonorView({ donations, onCreate }) {
 }
 
 /* ============================================================
-   NGO / VOLUNTEER VIEW
+   NGO / RESCUE VIEW
    ============================================================ */
 function EmptyState({ text }) {
   return (
-    <div
-      className="rounded-2xl p-6 text-center f-body text-sm"
-      style={{ border: `1px dashed ${C.line}`, color: C.ink, opacity: 0.6 }}
-    >
+    <div className="rounded-2xl p-6 text-center f-body text-sm" style={{ border: `1px dashed ${C.line}`, color: C.ink, opacity: 0.6 }}>
       {text}
     </div>
   );
@@ -716,12 +946,11 @@ function DeliveryProofFlow({ d, onUpdate, onComplete, onClose }) {
         </div>
 
         <div className="space-y-3">
-          {/* Step 1: pickup */}
           <StepRow icon={MapPin} label="Pickup verification" done={proof.pickup}>
             {!proof.pickup && (
               <button
                 onClick={() => onUpdate(d.id, { pickup: true })}
-                className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white"
+                className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white mt-1"
                 style={{ background: C.crate }}
               >
                 Mark picked up
@@ -729,7 +958,6 @@ function DeliveryProofFlow({ d, onUpdate, onComplete, onClose }) {
             )}
           </StepRow>
 
-          {/* Step 2: photo + OTP */}
           <StepRow icon={Camera} label="Delivery photo / OTP" done={proof.photo && proof.otp.length === 4}>
             {!(proof.photo && proof.otp.length === 4) && proof.pickup && (
               <div className="flex flex-col gap-2 w-full mt-1">
@@ -760,12 +988,11 @@ function DeliveryProofFlow({ d, onUpdate, onComplete, onClose }) {
             )}
           </StepRow>
 
-          {/* Step 3: receiver confirmation */}
           <StepRow icon={CheckCircle2} label="Receiver confirmation" done={proof.receiver}>
             {!proof.receiver && proof.photo && proof.otp.length === 4 && (
               <button
                 onClick={() => onUpdate(d.id, { receiver: true })}
-                className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white"
+                className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white mt-1"
                 style={{ background: C.crate }}
               >
                 Confirm receiver got it
@@ -806,7 +1033,7 @@ function StepRow({ icon: Icon, label, done, children }) {
   );
 }
 
-function NgoView({ donations, onClaim, onUpdateProof, onCompleteDonation }) {
+function NgoDashboard({ currentUser, donations, onClaim, onUpdateProof, onCompleteDonation }) {
   const [proofFor, setProofFor] = useState(null);
   const [query, setQuery] = useState("");
 
@@ -815,18 +1042,18 @@ function NgoView({ donations, onClaim, onUpdateProof, onCompleteDonation }) {
     .filter((d) => d.foodName.toLowerCase().includes(query.toLowerCase()))
     .sort((a, b) => urgencyPct(a) - urgencyPct(b));
 
-  const claimed = donations.filter((d) => d.status === "claimed");
+  const claimed = donations.filter((d) => d.status === "claimed" && d.claimedBy === currentUser.name);
 
   return (
     <div className="space-y-6">
       <div>
-        <SectionLabel eyebrow="Nearby crates" title="Available donations" />
+        <SectionLabel eyebrow="Nearby crates" title="Available surplus food" />
         <div className="flex items-center gap-2 rounded-lg px-3 py-2 mb-3 border" style={{ borderColor: C.line, background: C.card }}>
           <Search size={14} color={C.ink} />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search available food…"
+            placeholder="Search available food items..."
             className="flex-1 bg-transparent outline-none f-body text-sm"
             style={{ color: C.ink }}
           />
@@ -836,16 +1063,16 @@ function NgoView({ donations, onClaim, onUpdateProof, onCompleteDonation }) {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {available.map((d) => (
-              <BrowseCard key={d.id} d={d} onClaim={onClaim} />
+              <BrowseCard key={d.id} d={d} onClaim={(id) => onClaim(id, currentUser.name)} />
             ))}
           </div>
         )}
       </div>
 
       <div>
-        <SectionLabel eyebrow="In progress" title="Your claimed pickups" />
+        <SectionLabel eyebrow="In progress" title="Your claimed rescues" />
         {claimed.length === 0 ? (
-          <EmptyState text="No active pickups — claimed donations show up here." />
+          <EmptyState text="No active claims. Claim an available crate above to start rescue." />
         ) : (
           <div className="space-y-2">
             {claimed.map((d) => {
@@ -879,10 +1106,10 @@ function NgoView({ donations, onClaim, onUpdateProof, onCompleteDonation }) {
 
       {proofFor && (
         <DeliveryProofFlow
-          d={donations.find((x) => x.id === proofFor.id) || proofFor}
+          d={proofFor}
           onUpdate={onUpdateProof}
-          onComplete={(id) => {
-            onCompleteDonation(id);
+          onComplete={async (id) => {
+            await onCompleteDonation(id);
             setProofFor(null);
           }}
           onClose={() => setProofFor(null)}
@@ -893,96 +1120,108 @@ function NgoView({ donations, onClaim, onUpdateProof, onCompleteDonation }) {
 }
 
 /* ============================================================
-   ROOT APP
+   MAIN APP ROUTER & LAYOUT
    ============================================================ */
-export default function FoodRescueApp() {
-  const [role, setRole] = useState("donor"); // donor | ngo
+export default function App() {
+  const [currentUser, setCurrentUser] = useState(null);
   const [donations, setDonations] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    apiListDonations().then((d) => {
-      setDonations(d);
+    apiListDonations().then((data) => {
+      setDonations(data);
       setLoading(false);
     });
   }, []);
 
-  const refresh = async () => setDonations(await apiListDonations());
-
   const handleCreate = async (payload) => {
-    await apiCreateDonation(payload);
-    refresh();
+    const created = await apiCreateDonation(payload, currentUser);
+    setDonations((prev) => [created, ...prev]);
   };
-  const handleClaim = async (id) => {
-    await apiClaimDonation(id, "Seva Foundation");
-    refresh();
+
+  const handleClaim = async (id, ngoName) => {
+    const updated = await apiClaimDonation(id, ngoName);
+    setDonations((prev) => prev.map((d) => (d.id === id ? updated : d)));
   };
+
   const handleUpdateProof = async (id, patch) => {
-    await apiUpdateProof(id, patch);
-    refresh();
+    const updated = await apiUpdateProof(id, patch);
+    setDonations((prev) => prev.map((d) => (d.id === id ? updated : d)));
   };
+
   const handleComplete = async (id) => {
-    await apiCompleteDonation(id);
-    refresh();
+    const updated = await apiCompleteDonation(id);
+    setDonations((prev) => prev.map((d) => (d.id === id ? updated : d)));
   };
+
+  if (!currentUser) {
+    return (
+      <>
+        <FontLoad />
+        <AuthModal onLoginSuccess={(user) => setCurrentUser(user)} />
+      </>
+    );
+  }
 
   return (
-    <div className="min-h-screen crate-texture f-body" style={{ background: C.paper }}>
+    <div className="min-h-screen crate-texture p-4 sm:p-8" style={{ background: C.paper }}>
       <FontLoad />
-      <div className="max-w-4xl mx-auto px-4 py-6">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-6">
+      <div className="max-w-3xl mx-auto space-y-6">
+        {/* Header Navigation */}
+        <header className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b" style={{ borderColor: C.line }}>
           <div>
-            <div className="f-mono text-[10px] font-semibold tracking-widest uppercase" style={{ color: C.marigold }}>
-              Surplus → Saved
+            <div className="f-mono text-[11px] font-bold tracking-widest uppercase flex items-center gap-1.5" style={{ color: C.crate }}>
+              <Package size={14} color={C.marigold} /> Food Rescue Network
             </div>
             <h1 className="f-display text-3xl font-bold" style={{ color: C.ink }}>
-              FOOD RESCUE <span style={{ color: C.crate }}>NETWORK</span>
+              Crate Ledger
             </h1>
           </div>
-          <div className="rounded-full p-1 flex" style={{ background: C.paperDark }}>
-            {[
-              { k: "donor", label: "Donor" },
-              { k: "ngo", label: "NGO / Volunteer" },
-            ].map((r) => (
-              <button
-                key={r.k}
-                onClick={() => setRole(r.k)}
-                className="px-4 py-1.5 rounded-full text-xs font-semibold f-body transition"
-                style={{
-                  background: role === r.k ? C.crate : "transparent",
-                  color: role === r.k ? "white" : C.ink,
-                }}
-              >
-                {r.label}
-              </button>
-            ))}
-          </div>
-        </div>
 
-        {loading ? (
-          <div className="f-body text-sm" style={{ color: C.ink, opacity: 0.6 }}>
-            Loading crates…
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2">
-              {role === "donor" ? (
-                <DonorView donations={donations} onCreate={handleCreate} />
-              ) : (
-                <NgoView
-                  donations={donations}
-                  onClaim={handleClaim}
-                  onUpdateProof={handleUpdateProof}
-                  onCompleteDonation={handleComplete}
-                />
-              )}
+          {/* User Account Strip */}
+          <div className="flex items-center gap-3 bg-white px-3 py-2 rounded-xl border" style={{ borderColor: C.line }}>
+            <div className="w-8 h-8 rounded-full flex items-center justify-center text-white" style={{ background: C.crate }}>
+              {currentUser.role === "donor" ? <Store size={15} /> : <Building2 size={15} />}
             </div>
             <div>
-              <ImpactDashboard donations={donations} />
+              <div className="f-body text-xs font-bold leading-tight" style={{ color: C.ink }}>
+                {currentUser.name}
+              </div>
+              <div className="f-mono text-[10px] uppercase font-semibold" style={{ color: C.marigold }}>
+                {currentUser.role === "donor" ? "Restaurant / Provider" : "NGO / Rescuer"}
+              </div>
             </div>
+            <button
+              onClick={() => setCurrentUser(null)}
+              title="Sign Out"
+              className="ml-2 p-1.5 rounded-lg hover:bg-slate-100 transition"
+              style={{ color: C.tomato }}
+            >
+              <LogOut size={16} />
+            </button>
           </div>
+        </header>
+
+        {/* Global Impact Dashboard */}
+        <ImpactDashboard donations={donations} />
+
+        {/* Role-Based Dashboard View */}
+        {loading ? (
+          <div className="py-12 text-center f-mono text-sm" style={{ color: C.ink, opacity: 0.6 }}>
+            Syncing ledger...
+          </div>
+        ) : currentUser.role === "donor" ? (
+          <DonorDashboard currentUser={currentUser} donations={donations} onCreate={handleCreate} />
+        ) : (
+          <NgoDashboard
+            currentUser={currentUser}
+            donations={donations}
+            onClaim={handleClaim}
+            onUpdateProof={handleUpdateProof}
+            onCompleteDonation={handleComplete}
+          />
         )}
       </div>
     </div>
   );
+}
